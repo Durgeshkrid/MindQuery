@@ -1,0 +1,18 @@
+{
+  "name": "Commerce ERP",
+  "entities": {
+    "customers": {"table": "customers", "columns": {"id":"id","name":"name","region":"region"}},
+    "products": {"table": "products", "columns": {"id":"id","name":"name","category":"category","unit_cost":"unit_cost"}},
+    "orders": {"table": "orders", "columns": {"id":"id","customer_id":"customer_id","ordered_at":"ordered_at","status":"status","total":"total"}},
+    "items": {"table": "order_items", "columns": {"id":"id","order_id":"order_id","product_id":"product_id","quantity":"quantity","amount":"amount"}},
+    "inventory": {"table": "inventory", "columns": {"id":"id","product_id":"product_id","on_hand":"on_hand","updated_at":"updated_at"}},
+    "suppliers": {"table": "suppliers", "columns": {"id":"id","name":"name"}},
+    "purchases": {"table": "purchase_orders", "columns": {"id":"id","supplier_id":"supplier_id","ordered_at":"ordered_at","total":"total"}},
+    "payments": {"table": "payments", "columns": {"id":"id","order_id":"order_id","amount":"amount","paid_at":"paid_at"}}
+  },
+  "roles": {
+    "Sales": ["product_revenue","customer_revenue","order_status","monthly_revenue","recent_orders","average_order"],
+    "Operations": ["stock","low_stock","supplier_spend","purchase_monthly","recent_orders","order_status"],
+    "Finance": ["monthly_revenue","customer_revenue","outstanding","payment_monthly","average_order","product_revenue"]
+  }
+}

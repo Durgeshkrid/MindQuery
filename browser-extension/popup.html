@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QueryMind Assistant</title>
+  <link rel="stylesheet" href="extension.css">
+</head>
+<body class="popup">
+  <div class="toolbar">
+    <strong>QueryMind</strong>
+    <div class="toolbar-actions">
+      <button id="settings" type="button" title="Settings">Settings</button>
+      <button id="close" class="close-button" type="button" title="Close window" aria-label="Close QueryMind window">×</button>
+    </div>
+  </div>
+  <iframe id="assistant" title="QueryMind product assistant"></iframe>
+  <p id="error" hidden>Unable to open QueryMind. Check the service URL in Settings.</p>
+  <script src="popup.js"></script>
+</body>
+</html>
