@@ -15,10 +15,12 @@ const programOptions=[
   ['logs','Query logs'],['limits','Query limits'],['model','Model settings']
 ];
 async function request(path,method='GET',body,legacy=false,token=null){
+  token=token||(typeof window!=='undefined'?(sessionStorage.getItem('querymind_session_token')||localStorage.getItem('querymind_session_token')):null);
   let r;
   try{r=await fetch('/api/'+(legacy?'':'v2/')+path,{method,cache:'no-store',
     headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body)});}
   catch{throw new Error('Cannot reach the API. Start the FastAPI backend and check API_URL.');}
+  if(r.status===401)window.location.assign('/workspace/entry');
   if(!legacy&&path==='tenants'&&r.status===404)
     throw new Error('The connected backend does not support tenants yet. Restart FastAPI from the updated project and check API_URL.');
   let data;
@@ -437,7 +439,7 @@ function Chat({tenant}){
   }
   return <><Heading title="Ask your ERP data">Run saved analytics queries for the selected tenant and workspace role.</Heading>{d.feedback}
     {!tenant.active_connection_id?<NoConnection/>:!authRoleId?<div className="panel"><p>Sign in through the Workspace link to access role-authorized ERP queries.</p><a className="primary" href="/workspace/entry">Workspace sign in</a></div>:<div className="composer"><form onSubmit={e=>{e.preventDefault();ask(question)}}>
-      <Select label="Workspace role" value={rid} onChange={v=>{setRid(v);setMessages([])}} options={opts(visibleRoles)} placeholder="Select role"/>
+      <Select label="Workspace role" value={rid} onChange={v=>{setRid(v);setMessages([])}} options={[...opts(visibleRoles),['*','All my roles']]} placeholder="Select role"/>
       <Field label="Your question"><textarea value={question} onChange={e=>setQuestion(e.target.value)} placeholder="Ask a business question…"/></Field>
       <Buttons busy={d.busy}>Run query</Buttons></form></div>}
     {tenant.active_connection_id&&!messages.length&&<section><div className="section-title"><h2>Suggested questions</h2></div>

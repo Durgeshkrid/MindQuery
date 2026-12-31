@@ -2,7 +2,7 @@
 import {useEffect,useState} from 'react';
 
 async function request(path,method='GET',body){
-  let response;try{response=await fetch('/api/v2/'+path,{method,cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});}catch{throw new Error('Cannot reach the QueryMind API.');}
+  let response;try{response=await fetch('/api/v2/'+path,{method,cache:'no-store',headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),Authorization:'Bearer '+(typeof window!=='undefined'?(sessionStorage.getItem('querymind_session_token')||localStorage.getItem('querymind_session_token')):null)},body:body===undefined?undefined:JSON.stringify(body)});}catch{throw new Error('Cannot reach the QueryMind API.');}
   const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'Directory request failed.');return data;
 }
 export default function DirectoryPreview({tenant}){

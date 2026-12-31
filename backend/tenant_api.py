@@ -8,6 +8,8 @@ from sqlalchemy import create_engine, inspect, text
 from starlette.concurrency import run_in_threadpool
 from tenant_store import TenantStore, new_id, object_id
 from auth_service import AuthStore
+from access import guard
+from access import enforce
 from tenant_reports import execute, build_report
 from pipeline import similarity, select_with_model, period
 from dynamic_sql import Plan, Answer, schema_context, generate_remote, local_plan
@@ -83,6 +85,7 @@ def make_router(get_store,make_connection_url):
         return t
     def record(tid,kind,key):
         tenant(tid)
+        if kind=="roles" and enforce.active(): return enforce.effective_role(tid,key)
         r=repo().get(tid,kind,key)
         if not r: raise HTTPException(404,f"{kind.title()} record not found.")
         return r
@@ -94,11 +97,12 @@ def make_router(get_store,make_connection_url):
         session = AuthStore(get_store()).session(authorization.split(" ", 1)[1].strip(), meaningful_activity=True)
         if not session or session["tenant_id"] != tid:
             raise HTTPException(401, "Your session has expired. Please log in again.")
-        if not session.get("role_id") or session["role_id"] != role_id:
+        if not session.get("role_id") or role_id not in ("*",session["role_id"]):
             raise HTTPException(403, "Select an authorized workspace role before querying.")
         user = repo().get(tid, "users", session["user_id"])
-        if not user or user.get("status", "active") != "active" or role_id not in user.get("role_ids", []):
+        if not user or user.get("status", "active") != "active" or (role_id!="*" and role_id not in user.get("role_ids", [])):
             raise HTTPException(403, "Your user account or workspace role is no longer active.")
+        enforce.open_context(get_store(),session,tid,role_id,request.url.path)
         return session
     def public_connection(c):
         from sqlalchemy.engine import make_url
@@ -162,7 +166,7 @@ def make_router(get_store,make_connection_url):
         return get_store().put("settings","dynamic",req.model_dump())
 
     @router.get("/tenants")
-    def list_tenants(): return repo().tenants()
+    def list_tenants(): return guard.visible_tenants(repo().tenants())
     @router.post("/tenants",status_code=201)
     def create_tenant(req:TenantInput):
         data=req.model_dump()
@@ -184,7 +188,7 @@ def make_router(get_store,make_connection_url):
     @router.get("/tenants/{tid}/connections")
     def connections(tid:str):
         tenant(tid)
-        return [public_connection(c) for c in repo().all(tid,"connections")]
+        return guard.admin_only([public_connection(c) for c in repo().all(tid,"connections")])
     @router.post("/tenants/{tid}/connections/test")
     def test_connection(tid:str,req:ConnectionInput,connection_id:str|None=None):
         tenant(tid)
@@ -222,7 +226,7 @@ def make_router(get_store,make_connection_url):
     @router.get("/tenants/{tid}/objects")
     def list_objects(tid:str,connection_id:str|None=None):
         tenant(tid)
-        return [o for o in repo().all(tid,"objects") if not connection_id or o["connection_id"]==connection_id]
+        return guard.admin_only([o for o in repo().all(tid,"objects") if not connection_id or o["connection_id"]==connection_id])
     @router.put("/tenants/{tid}/objects")
     def save_object(tid:str,req:ObjectInput):
         c=record(tid,"connections",req.connection_id)
@@ -261,7 +265,7 @@ def make_router(get_store,make_connection_url):
     @router.get("/tenants/{tid}/roles")
     def roles(tid:str):
         tenant(tid)
-        return repo().all(tid,"roles")
+        return guard.visible_roles(repo().all(tid,"roles"))
     def save_role(tid,rid,req):
         tenant(tid)
         for oid,cols in req.objects.items():
@@ -342,7 +346,7 @@ def make_router(get_store,make_connection_url):
     @router.get("/tenants/{tid}/queries")
     def queries(tid:str,role_id:str|None=None):
         tenant(tid)
-        return [q for q in repo().all(tid,"queries") if not role_id or q["role_id"]==role_id]
+        return guard.visible_queries([q for q in repo().all(tid,"queries") if not role_id or q["role_id"]==role_id])
     def save_query(tid,qid,req):
         role=record(tid,"roles",req.role_id)
         connection=record(tid,"connections",req.connection_id)
@@ -383,6 +387,8 @@ def make_router(get_store,make_connection_url):
             result=execute(repo(),tid,c,role,q,question,limits["max_rows"])
             plan=q["definition"] if q["definition"].get("type")=="builder" else None
             return {**result,"connection":c["name"],"query_id":q["id"],"plan":plan}
+        except HTTPException:
+            raise
         except (ValueError,KeyError) as e:
             raise HTTPException(400,str(e))
         except Exception:
@@ -417,7 +423,7 @@ def make_router(get_store,make_connection_url):
             except Exception: raise HTTPException(400,"Could not load the active database schema.")
             if not context["objects"]: raise HTTPException(400,"Select objects and columns for this role first.")
             examples=sorted((q for q in repo().all(tid,"queries") if q["role_id"]==req.role_id
-                and q["connection_id"]==c["id"] and q["definition"].get("type")=="builder"),
+                and q["connection_id"]==c["id"] and q["definition"].get("type")=="builder" and enforce.permits(role,q["definition"])),
                 key=lambda q:similarity(req.question,q["question"]),reverse=True)[:settings["example_count"]]
             error=None
             plan=None

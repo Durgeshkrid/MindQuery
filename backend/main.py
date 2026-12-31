@@ -24,6 +24,8 @@ from store import Store
 from tenant_store import TenantStore
 from tenant_api import make_router
 from auth_service import AuthStore, make_auth_router
+from access import guard
+from access import domains as access_domains
 
 def load_mapping(profile=None):
     if profile is None:
@@ -83,6 +85,8 @@ async def lifespan(app):
         store.put("settings","initialized",{"done":True})
     TenantStore(store).initialize(profiles,load_mapping)
     AuthStore(store).initialize()
+    guard.AccessStore(store).initialize()
+    access_domains.initialize(store)
     yield
     for engine in engines:
         engine.dispose()
@@ -90,6 +94,7 @@ async def lifespan(app):
     database.cache_clear()
 
 app=FastAPI(title="QueryMind ERP Analytics",version="1.0.0",lifespan=lifespan)
+app.add_middleware(guard.AccessGuard,get_store=lambda: store)
 
 class Question(BaseModel):
     question: str=Field(min_length=2,max_length=1000)
@@ -133,6 +138,7 @@ class ConnectionConfig(BaseModel):
 
 def connection_url(req:ConnectionConfig, existing=None):
     if req.driver=="sqlite":
+        guard.require_sqlite_allowed(req.database,store.path)
         if not req.database or not Path(req.database).is_file():
             raise HTTPException(400,"Choose an existing SQLite database file.")
         return URL.create("sqlite",database=req.database)
@@ -141,6 +147,7 @@ def connection_url(req:ConnectionConfig, existing=None):
         raise HTTPException(400,"Host, database or service, and username are required.")
     password=req.password
     if password is None and existing:
+        guard.require_same_target(req,existing)
         password=make_url(existing["url"]).password
     if req.driver=="oracle":
         return URL.create(drivers[req.driver],username=req.username,password=password,host=req.host,
@@ -438,6 +445,9 @@ def save_connection(name:str,req:ConnectionConfig):
     return {"name":name,"active":store.get("settings","profile")["name"]}
 
 app.include_router(make_router(lambda:store,connection_url))
+app.include_router(guard.make_admin_router(lambda:store))
+app.include_router(access_domains.make_router(lambda:store))
+app.add_middleware(access_domains.SyncMiddleware,get_store=lambda: store)
 app.include_router(make_auth_router(lambda:store))
 from product_assistant import make_product_router
 app.include_router(make_product_router(lambda:store))

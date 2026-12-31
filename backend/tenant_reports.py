@@ -5,6 +5,7 @@ from sqlalchemy import MetaData, Table, select, func
 from reports import Reports, DEPENDENCIES
 from tenant_store import object_id
 from pipeline import period
+from access import enforce
 
 def date_grain(col,grain,dialect):
     formats={"day":"%Y-%m-%d","month":"%Y-%m-01","year":"%Y-01-01"}
@@ -18,6 +19,7 @@ def date_grain(col,grain,dialect):
 def build_report(repo, tid, connection, role, query, engine, question=""):
     definition=query["definition"]
     objects={o["id"]:o for o in repo.all(tid,"objects") if o["connection_id"]==connection["id"]}
+    role=enforce.scope(role,definition)
     allowed=dict(role["objects"])
     derived_tables={}
     for derived in definition.get("derived",[]):
@@ -59,6 +61,7 @@ def build_report(repo, tid, connection, role, query, engine, question=""):
         if oid not in tables:
             obj=objects[oid]
             tables[oid]=Table(obj["name"],metadata,schema=obj.get("schema"),autoload_with=engine,resolve_fks=False)
+            tables[oid]=enforce.secure(role,oid,tables[oid])
         return tables[oid]
     def column(oid,name):
         permitted(oid,name)
