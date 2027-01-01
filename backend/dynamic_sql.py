@@ -83,6 +83,7 @@ def schema_context(repo,tid,connection,role):
                           for f in inspector.get_foreign_keys(o["name"],schema=schema)]
                 except Exception: fks=[]
             result.append({"id":o["id"],"name":o["name"],"schema":schema,"kind":o["kind"],
+                "description":o.get("description",""),"instructions":o.get("instructions",""),
                 "columns":[{"name":c["name"],"alias":c.get("alias") or c["name"],
                             "notes":c.get("notes",""),"type":c.get("data_type","")} for c in cols],
                 "relationships":[f for f in (fks or []) if set(f["columns"])<=selected]})
@@ -96,7 +97,7 @@ def schema_context(repo,tid,connection,role):
 async def generate_remote(question,context,examples,previous,config,error=None):
     schema=Answer.model_json_schema()
     prompt=("You are an ERP analytics query planner. Return a JSON object matching the provided response schema. "
-        "Use only object IDs and column names from the workspace. Use relationships to join objects. "
+        "Use only object IDs and column names from the workspace. Use relationships to join objects. Follow each table's description and instructions. "
         "Produce a plan for the user's question, including grouping, aggregates, date grains, filters, "
         "sort and limit as needed. Use period filters for relative dates. "
         "For multi-stage aggregation, use derived CTEs or subqueries with IDs of the form cte:name "
@@ -166,10 +167,10 @@ def local_plan(question,context,previous=None):
     if not objects: return Answer(clarification="Select tables or views and columns for this role first.")
     q=words(question)
     def cw(c): return words(c["name"])|words(c["alias"])
-    ranked=sorted(objects,key=lambda o:len(q&words(o["name"]))*3+
+    ranked=sorted(objects,key=lambda o:len(q&words(o["name"]+" "+o.get("description","")))*3+
                   sum(len(q&cw(c)) for c in o["columns"]),reverse=True)
     root=ranked[0]
-    if not (q & (words(root["name"])|set().union(*(cw(c) for c in root["columns"])))):
+    if not (q & (words(root["name"]+" "+root.get("description",""))|set().union(*(cw(c) for c in root["columns"])))):
         return Answer(clarification="Which table or business measure do you mean?")
     def best_col(candidates,terms):
         ranked=sorted(candidates,key=lambda oc:len(terms & cw(oc[1]))+len(terms & words(oc[0]["name"])),reverse=True)

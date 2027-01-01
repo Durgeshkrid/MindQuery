@@ -366,6 +366,19 @@ def make_auth_router(get_store):
         valid_roles = [rid for rid in role_ids if repo().get(tid, "roles", rid)]
         if not valid_roles:
             raise HTTPException(403, "Your account does not have an assigned workspace role. Contact your administrator.")
+        if req.method == "email" and os.getenv("QUERYMIND_DISABLE_EMAIL_OTP", "").strip().lower() in {"1", "true", "yes"}:
+            auth = auth_store()
+            session_token = auth.create_session(tid, user["id"], tenant, False)
+            roles = [{"id": r["id"], "name": r["name"], "description": r.get("description", ""),
+                      "programs": r.get("programs", [])}
+                     for rid in role_ids if (r := repo().get(tid, "roles", rid))]
+            auth.audit(tid, user["id"], "validated_without_otp", "email")
+            cfg = auth.tenant_session_config(tenant)
+            return {"validated": True, "session_token": session_token, "token_type": "bearer",
+                    "expires_in": cfg["session_timeout_minutes"] * 60, "session_config": cfg,
+                    "remember_me": False, "user": {"id": user["id"], "name": user["name"]},
+                    "tenant_id": tid, "roles": roles,
+                    "destination": mask_destination("email", destination)}
         auth = auth_store()
         if auth.recent_challenge_count(tid, user["id"], 10) >= 5:
             raise HTTPException(429, "Too many verification codes requested. Please wait and try again later.")

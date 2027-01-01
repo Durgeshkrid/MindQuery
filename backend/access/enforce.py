@@ -89,17 +89,19 @@ def open_context(store, session, tid, role_id, path=""):
     _context.set(ctx)
 
 
-def effective_role(tid, role_id):
-    """A role-shaped view of what the signed-in user may query."""
+def effective_role(tid, role_id, domain=None):
+    """What the signed-in user may query, optionally through one domain only."""
     ctx = _context.get()
     if tid != ctx["tid"] or role_id != ctx["role_id"]:
         _deny(ctx, "role_mismatch", "role", "Select an authorized workspace role before querying.")
     repo = TenantStore(ctx["store"])
-    objects = {o["id"]: o for o in repo.all(tid, "objects") if o["connection_id"] == ctx["connection_id"]}
+    connection_id = domain["connection_id"] if domain else ctx["connection_id"]
+    objects = {o["id"]: o for o in repo.all(tid, "objects") if o["connection_id"] == connection_id}
     with db(ctx["store"]) as c:
         in_domain = {(r[0], r[1]) for r in c.execute(
             "SELECT domain_id,object_id FROM ac_domain_objects WHERE tenant_id=?", (tid,))}
-    usable = {(p["domain_id"], p["role_id"]) for p in ctx["usable"] if p["connection_id"] == ctx["connection_id"]}
+    usable = {(p["domain_id"], p["role_id"]) for p in ctx["usable"]
+              if p["connection_id"] == connection_id and (not domain or p["domain_id"] == domain["id"])}
     grants, banned_columns, banned_rows, banned = {}, {}, {}, set()
     for domain_id, rid in {(p["domain_id"], p["role_id"]) for p in ctx["pairs"]}:
         for perm in _permissions(ctx["store"], tid, rid, domain_id):
@@ -129,6 +131,10 @@ def effective_role(tid, role_id):
             result["grants"][oid] = found
             result["objects"][oid] = sorted(union)
     return result
+
+
+def current():
+    return _context.get()
 
 
 def used_columns(definition, found=None):

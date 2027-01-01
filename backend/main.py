@@ -447,6 +447,10 @@ def save_connection(name:str,req:ConnectionConfig):
 app.include_router(make_router(lambda:store,connection_url))
 app.include_router(guard.make_admin_router(lambda:store))
 app.include_router(access_domains.make_router(lambda:store))
+from access import table_notes
+app.include_router(table_notes.make_router(lambda:store))
+from access import orchestrate
+app.include_router(orchestrate.make_router(lambda:store))
 app.add_middleware(access_domains.SyncMiddleware,get_store=lambda: store)
 app.include_router(make_auth_router(lambda:store))
 from product_assistant import make_product_router

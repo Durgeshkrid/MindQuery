@@ -230,6 +230,19 @@ function Explorer({tenant,refresh}){
         },'Selected object metadata refreshed.')}>Refresh</button>}</td></tr>)}</tbody></table></div></>}
     </div>}</>
 }
+function TableNotes({d,object}){
+  const [description,setDescription]=useState(object?.description||''),
+    [instructions,setInstructions]=useState(object?.instructions||'');
+  if(!object)return null;
+  return <form onSubmit={e=>{e.preventDefault();d.action(async()=>{
+    await request(d.p+'/objects/'+object.id+'/notes','PUT',{description,instructions});await d.load();
+  },'Table details saved.')}}>
+    <Field label="Table description"><textarea maxLength={1000} value={description}
+      onChange={e=>setDescription(e.target.value)} placeholder="What one row represents and what the table is for"/></Field>
+    <Field label="Instructions for queries"><textarea maxLength={4000} value={instructions}
+      onChange={e=>setInstructions(e.target.value)} placeholder="e.g. Exclude cancelled rows. Use invoice_date for periods."/></Field>
+    <Buttons busy={d.busy}>Save table details</Buttons></form>;
+}
 function Columns({tenant}){
   const d=useTenantData(tenant);
   const [cid,setCid]=useState(''),[oid,setOid]=useState(''),[cols,setCols]=useState([]);
@@ -250,6 +263,7 @@ function Columns({tenant}){
       <Select label="Selected table or view" value={oid} onChange={setOid} placeholder="Choose an object"
       options={opts(objects,o=>[o.schema_name||o.schema,o.name,o.kind].filter(Boolean).join(' · '))}/>
       {!objects.length&&<p>Select objects in the database object explorer first.</p>}
+      {oid&&<TableNotes key={oid} d={d} object={objects.find(o=>o.id===oid)}/>}
       {oid&&<form onSubmit={e=>{e.preventDefault();d.action(async()=>{
         await request(d.p+'/objects/'+oid+'/columns','PUT',cols);await d.load();
       },'Column metadata saved.')}}>
@@ -445,7 +459,7 @@ function Chat({tenant}){
     {tenant.active_connection_id&&!messages.length&&<section><div className="section-title"><h2>Suggested questions</h2></div>
       <div className="suggestions">{suggestions.slice(0,12).map(q=><button key={q.id} disabled={d.busy} onClick={()=>ask(q.question,q.id)}>{q.question}</button>)}</div>
       {!suggestions.length&&<p>Ask a question about the selected role's tables and columns.</p>}</section>}
-    {[...messages].reverse().map((m,i)=><div key={i} className="message"><div className="question-line">{m.question}</div><ReportResult result={m.result}/></div>)}
+    {[...messages].reverse().map((m,i)=><div key={i} className="message"><div className="question-line">{m.question}</div>{(m.result.sections||[m.result]).map((s,j)=><ReportResult key={j} result={s}/>)}</div>)}
   </>
 }
 function Logs({tenant}){

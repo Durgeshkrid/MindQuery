@@ -33,7 +33,12 @@ export default function WorkspaceEntry(){
   const countdown=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
   async function requestCode(e){e?.preventDefault();setError('');setNotice('');setBusy(true);
     try{const result=await api('request-otp',{tenant_id:tenant.trim(),method,email:method==='email'?email.trim():undefined,mobile:method==='mobile'?phone:undefined});
-      setChallenge(result);setOtp('');setSeconds(result.expires_in||300);setStep(1);setNotice(`Verification code sent to ${result.destination}.`);
+      if(result.validated){
+        setSessionToken(result.session_token);setRememberAccepted(!!result.remember_me);setRoles(result.roles||[]);
+        setStep(2);setNotice(`Welcome, ${result.user.name}. Select an assigned workspace role.`);
+      }else{
+        setChallenge(result);setOtp('');setSeconds(result.expires_in||300);setStep(1);setNotice(`Verification code sent to ${result.destination}.`);
+      }
     }catch(err){setError(err.message)}finally{setBusy(false)}
   }
   async function verify(e){e.preventDefault();setBusy(true);setError('');setNotice('');

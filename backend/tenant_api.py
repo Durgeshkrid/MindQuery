@@ -10,6 +10,8 @@ from tenant_store import TenantStore, new_id, object_id
 from auth_service import AuthStore
 from access import guard
 from access import enforce
+from access import orchestrate
+from access import role_scope
 from tenant_reports import execute, build_report
 from pipeline import similarity, select_with_model, period
 from dynamic_sql import Plan, Answer, schema_context, generate_remote, local_plan
@@ -238,7 +240,7 @@ def make_router(get_store,make_connection_url):
             [ColumnMeta(name=col["name"],alias=col["name"],data_type=col["type"]).model_dump() for col in found["columns"]])
         if not {c["name"] for c in cols} <= {c["name"] for c in found["columns"]}:
             raise HTTPException(400,"Unknown column.")
-        return repo().put(tid,"objects",found["id"],{**found,"schema":req.schema_name,"columns":cols})
+        return repo().put(tid,"objects",found["id"],{**found,**{k:(old or {}).get(k,"") for k in ("description","instructions")},"schema":req.schema_name,"columns":cols})
     @router.put("/tenants/{tid}/objects/{oid}/columns")
     def update_columns(tid:str,oid:str,cols:list[ColumnMeta]):
         obj=record(tid,"objects",oid)
@@ -432,10 +434,17 @@ def make_router(get_store,make_connection_url):
                     if model["provider"]=="local":
                         answer=local_plan(req.question,context,req.previous_plan)
                     else:
-                        answer=await generate_remote(req.question,context,
-                            [{"question":q["question"],"definition":q["definition"]} for q in examples],
-                            req.previous_plan or ({"question":req.previous_question} if req.previous_question else None),
-                            model,error)
+                        try:
+                            answer=await generate_remote(req.question,context,
+                                [{"question":q["question"],"definition":q["definition"]} for q in examples],
+                                req.previous_plan or ({"question":req.previous_question} if req.previous_question else None),
+                                model,error)
+                        except Exception as remote_error:
+                            answer=local_plan(req.question,context,req.previous_plan)
+                            if not answer.plan and answer.clarification:
+                                raise HTTPException(409,{"message":answer.clarification})
+                            if answer.plan:
+                                error=f"Remote model unavailable ({remote_error}); using local planner."
                     if answer.clarification:
                         raise HTTPException(409,{"message":answer.clarification})
                     if not answer.plan: raise ValueError("No report plan was returned.")
@@ -469,6 +478,7 @@ def make_router(get_store,make_connection_url):
     @router.post("/tenants/{tid}/dynamic-query")
     async def dynamic_endpoint(tid:str,req:ChatInput,request:Request):
         require_workspace_session(request, tid, req.role_id)
+        role_scope.check_role_topic(req.question)
         return await dynamic_query(tid,req)
 
     @router.post("/tenants/{tid}/chat")
@@ -476,10 +486,14 @@ def make_router(get_store,make_connection_url):
         import re
         tenant(tid)
         require_workspace_session(request, tid, req.role_id)
+        role_scope.check_role_topic(req.question)
         record(tid,"roles",req.role_id)
         options=[q for q in repo().all(tid,"queries") if q["role_id"]==req.role_id
                  and q["connection_id"]==tenant(tid)["active_connection_id"]]
         exact=next((q for q in options if q["question"].strip().casefold()==req.question.strip().casefold()),None)
+        if req.role_id=="*" and not req.query_id and dynamic_settings()["enabled"]:
+            routed=await orchestrate.answer(get_store(),tid,req,dynamic_settings())
+            if routed is not None: return routed
         if not req.query_id and not exact and dynamic_settings()["enabled"]:
             return await dynamic_query(tid,req)
         if not options: raise HTTPException(400,"No queries configured for this role and active connection.")

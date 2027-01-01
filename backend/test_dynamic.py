@@ -53,6 +53,22 @@ def test_ambiguous_plan_requests_clarification():
     answer=local_plan("show revenue",{"objects":[],"dialect":"sqlite"})
     assert answer.clarification and answer.plan is None
 
+def test_local_plan_resolves_top_supplier_balance():
+    from dynamic_sql import local_plan
+    oid="ap-view"
+    context={"dialect":"mysql","objects":[{"id":oid,"name":"V_ID_AP_TRANS","schema":None,"kind":"view",
+        "columns":[
+            {"name":"APT_AP_NAME","alias":"APT_AP_NAME","notes":"Supplier/Vendor Name","type":"VARCHAR(75)"},
+            {"name":"APT_BALANCE_LOCAL_AMOUNT","alias":"APT_BALANCE_LOCAL_AMOUNT","notes":"","type":"DECIMAL(18, 4)"}
+        ],"relationships":[]}]}
+    answer=local_plan("Top 10 total balance local payable amount by supplier name",context)
+    assert answer.plan is not None
+    assert answer.plan.limit == 10
+    assert answer.plan.descending is True
+    fields={(f.column,f.aggregation) for f in answer.plan.fields}
+    assert ("APT_BALANCE_LOCAL_AMOUNT","sum") in fields
+    assert ("APT_AP_NAME","none") in fields
+
 def test_join_and_generated_derived_report(client,monkeypatch):
     from dynamic_sql import Answer, Plan
     import tenant_api

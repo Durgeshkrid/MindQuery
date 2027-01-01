@@ -19,6 +19,7 @@ def client(monkeypatch):
 
 
 def test_email_otp_and_role_selection(client, monkeypatch):
+    monkeypatch.delenv("QUERYMIND_DISABLE_EMAIL_OTP", raising=False)
     sent = {}
     def fake_send_email(destination, otp):
         sent.update(destination=destination, otp=otp)
@@ -64,6 +65,27 @@ def test_email_otp_and_role_selection(client, monkeypatch):
     assert client.get("/v2/auth/me", headers={"Authorization": f"Bearer {token}"}).json()["selected_role_id"] == role["id"]
     assert client.post("/v2/auth/logout", headers={"Authorization": f"Bearer {token}"}).status_code == 200
     assert client.get("/v2/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+
+def test_email_validation_without_otp(client, monkeypatch):
+    monkeypatch.setenv("QUERYMIND_DISABLE_EMAIL_OTP", "true")
+    role = client.get("/v2/tenants/default/roles").json()[0]
+    client.post("/v2/tenants/default/users", json={
+        "name": "Validated User", "email": "validated@example.com",
+        "mobile": "+971501234599", "status": "active", "role_ids": [role["id"]]
+    })
+
+    def should_not_send(*args, **kwargs):
+        raise AssertionError("SendGrid should not be called in validation-only mode")
+    monkeypatch.setattr(auth_service, "send_email_sendgrid", should_not_send)
+
+    response = client.post("/v2/auth/request-otp", json={
+        "tenant_id": "default", "method": "email", "email": "validated@example.com"
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["validated"] is True
+    assert response.json()["roles"][0]["id"] == role["id"]
+    assert response.json()["session_token"]
 
 
 def test_invalid_contact_and_unknown_user(client):

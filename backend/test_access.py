@@ -63,6 +63,21 @@ def test_tenant_admin_and_member_scope(client):
     assert client.get(pb + "/roles", headers=member).status_code == 403
 
 
+def test_role_program_allows_limits_and_model(client):
+    tid, pa, rid = make_tenant(client, "Program access")
+    client.put(pa + "/roles/" + rid, json={
+        "name": "Configured",
+        "description": "",
+        "objects": {},
+        "programs": ["limits", "model"]
+    })
+    member = sign_in(client, tid, rid)
+    anonymous(client)
+    assert client.get("/admin/guardrails", headers=member).status_code == 200
+    assert client.put("/admin/guardrails", headers=member, json={"max_rows": 25}).status_code == 200
+    assert client.get("/admin/model", headers=member).status_code == 200
+
+
 def test_inactive_tenant_loses_access(client):
     a, pa, ra = make_tenant(client, "A")
     admin = sign_in(client, a, ra, admin=True)

@@ -80,8 +80,11 @@ def session_principal(store, headers):
         return None
     if not user or user.get("status", "active") != "active":
         return None
+    selected_role = repo.get(tid, "roles", session.get("role_id")) if session.get("role_id") else None
+    programs = set(selected_role.get("programs", [])) if selected_role else set()
     return {"kind": "admin" if AccessStore(store).is_admin(tid, uid) else "member",
-            "tenant_id": tid, "user_id": uid, "role_ids": set(user.get("role_ids", []))}
+            "tenant_id": tid, "user_id": uid, "role_ids": set(user.get("role_ids", [])),
+            "programs": programs}
 
 
 def decide(store, method, path, headers):
@@ -104,6 +107,13 @@ def decide(store, method, path, headers):
     if not who:
         return 401, None
     if method == "GET" and path == "/v2/tenants":
+        return 200, who
+    program_routes = {
+        "/admin/guardrails": "limits",
+        "/admin/model": "model",
+        "/admin/config": "model",
+    }
+    if path in program_routes and program_routes[path] in who.get("programs", set()):
         return 200, who
     if not match or who["tenant_id"] != tid or rest.startswith("/admins"):
         return 403, who
