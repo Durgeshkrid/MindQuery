@@ -1,12 +1,16 @@
 'use client';
 import {useEffect,useState} from 'react';
 import DirectoryPreview from './directory-preview';
+import {Domains,Assignments} from './domain-admin';
+import {Permissions,AuditLog,MyAccess,areaChoices} from './access-screens';
 
 const modules=[
   ['chat','Query chat','chat'],['tenants','Tenant management','grid'],
   ['directory','User directory','grid'],['connections','Database connections','database'],['explorer','Database object explorer','database'],
   ['columns','Column metadata','book'],['roles','Workspace roles','grid'],
-  ['queries','Query library','book'],['logs','Query logs','log'],['limits','Query limits','sliders'],['model','Model settings','cpu']
+  ['domains','Domains','grid'],['assignments','User assignments','grid'],
+  ['permissions','Role permissions','sliders'],['audit','Access audit log','log'],
+  ['queries','Query library','book'],['logs','Query logs','log'],['limits','Query limits','sliders'],['model','Model settings','cpu'],['myaccess','My access','book']
 ];
 const programOptions=[
   ['chat','Query chat'],['tenants','Tenant management'],['directory','User directory'],
@@ -53,7 +57,7 @@ export default function TenantWorkspace({Icon,initialTab='chat'}){
   useEffect(()=>{
     const saved=sessionStorage.getItem('querymind_role_id');
     if(!saved){setAssignedPrograms(null);return;}
-    try{setAssignedPrograms(JSON.parse(sessionStorage.getItem('querymind_role_programs')||'[]'))}
+    try{const p=JSON.parse(sessionStorage.getItem('querymind_role_programs')||'[]');setAssignedPrograms([...p,'myaccess',...(p.includes('roles')?['domains','assignments','permissions','audit']:[])])}
     catch{setAssignedPrograms([])}
   },[]);
   async function refresh(preferred){
@@ -98,6 +102,11 @@ export default function TenantWorkspace({Icon,initialTab='chat'}){
         {tab==='explorer'&&<Explorer tenant={tenant} refresh={refresh}/>}
         {tab==='columns'&&<Columns tenant={tenant}/>}
         {tab==='roles'&&<Roles tenant={tenant}/>}
+        {tab==='domains'&&<Domains tenant={tenant}/>}
+        {tab==='assignments'&&<Assignments tenant={tenant}/>}
+        {tab==='permissions'&&<Permissions tenant={tenant}/>}
+        {tab==='audit'&&<AuditLog tenant={tenant}/>}
+        {tab==='myaccess'&&<MyAccess tenant={tenant}/>}
         {tab==='queries'&&<Queries tenant={tenant} refresh={refresh}/>}
         {tab==='chat'&&<Chat tenant={tenant}/>}
         {tab==='logs'&&<Logs tenant={tenant}/>}
@@ -438,16 +447,19 @@ function Chat({tenant}){
   const d=useTenantData(tenant);
   const [rid,setRid]=useState(''),[question,setQuestion]=useState(''),[messages,setMessages]=useState([]);
   const [authRoleId,setAuthRoleId]=useState('');
+  const [choices,setChoices]=useState(null);
   useEffect(()=>{if(typeof window!=='undefined'){const saved=sessionStorage.getItem('querymind_role_id');setAuthRoleId(saved||'');if(saved)setRid(saved);else if(d.data.roles.length)setRid(d.data.roles[0].id)}},[d.data.roles]);
   const visibleRoles=authRoleId?d.data.roles.filter(r=>r.id===authRoleId):d.data.roles;
   const suggestions=d.data.queries.filter(q=>q.role_id===rid&&q.connection_id===tenant.active_connection_id);
   async function ask(q,id){
     if(!q.trim()||!rid)return;
+    setChoices(null);
     await d.action(async()=>{
       const token=typeof window!=='undefined'?(sessionStorage.getItem('querymind_session_token')||localStorage.getItem('querymind_session_token')):null;
       const result=await request(d.p+'/chat','POST',{role_id:rid,question:q,query_id:id||null,
         previous_question:messages.at(-1)?.result.resolved_question||null,
-        previous_plan:messages.at(-1)?.result.plan||null},false,token);
+        previous_plan:messages.at(-1)?.result.plan||null},false,token)
+        .catch(e=>{setChoices(areaChoices(e.message,q));throw e});
       setMessages(m=>[...m,{question:q,result}]);setQuestion('');
     });
   }
@@ -456,6 +468,8 @@ function Chat({tenant}){
       <Select label="Workspace role" value={rid} onChange={v=>{setRid(v);setMessages([])}} options={[...opts(visibleRoles),['*','All my roles']]} placeholder="Select role"/>
       <Field label="Your question"><textarea value={question} onChange={e=>setQuestion(e.target.value)} placeholder="Ask a business question…"/></Field>
       <Buttons busy={d.busy}>Run query</Buttons></form></div>}
+    {choices&&<div className="panel"><p>Which area do you mean?</p><div className="actions">{choices.names.map(n=>
+      <button type="button" className="secondary" key={n} disabled={d.busy} onClick={()=>ask(choices.question+' ('+n+')')}>{n}</button>)}</div></div>}
     {tenant.active_connection_id&&!messages.length&&<section><div className="section-title"><h2>Suggested questions</h2></div>
       <div className="suggestions">{suggestions.slice(0,12).map(q=><button key={q.id} disabled={d.busy} onClick={()=>ask(q.question,q.id)}>{q.question}</button>)}</div>
       {!suggestions.length&&<p>Ask a question about the selected role's tables and columns.</p>}</section>}

@@ -30,7 +30,7 @@ PUBLIC = {
 }
 TENANT = re.compile(r"^/v2/tenants/([^/]+)(/.*)?$")
 SESSION_PATH = re.compile(r"^/(chat|dynamic-query|queries/[^/]+/test)$")
-MEMBER_READ = re.compile(r"^/(connections|objects|roles|queries)$")
+MEMBER_READ = re.compile(r"^/(connections|objects|roles|queries|my-access)$")
 
 
 class AccessStore:

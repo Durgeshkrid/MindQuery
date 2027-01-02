@@ -1,5 +1,6 @@
 """Persistent tenant records and migration of the original single-workspace state."""
 import json
+from access import vault
 from pathlib import Path
 from uuid import uuid4, uuid5, NAMESPACE_URL
 
@@ -77,17 +78,17 @@ class TenantStore:
     def all(self, tid, kind):
         with self.store.connect() as c:
             rows=c.execute("select id,data from tenant_records where tenant_id=? and kind=? order by id",(tid,kind)).fetchall()
-        return [{"id":i,**json.loads(d)} for i,d in rows]
+        return [{"id":i,**vault.open_record(kind,json.loads(d))} for i,d in rows]
 
     def get(self, tid, kind, key):
         with self.store.connect() as c:
             row=c.execute("select data from tenant_records where tenant_id=? and kind=? and id=?",(tid,kind,key)).fetchone()
-        return {"id":key,**json.loads(row[0])} if row else None
+        return {"id":key,**vault.open_record(kind,json.loads(row[0]))} if row else None
 
     def put(self, tid, kind, key, data):
         data={k:v for k,v in data.items() if k!="id"}
         with self.store.connect() as c:
-            c.execute("insert or replace into tenant_records values (?,?,?,?)",(tid,kind,key,json.dumps(data)))
+            c.execute("insert or replace into tenant_records values (?,?,?,?)",(tid,kind,key,json.dumps(vault.seal(kind,data))))
         return {"id":key,**data}
 
     def delete(self, tid, kind, key):

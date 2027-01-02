@@ -249,7 +249,7 @@ class AuthStore:
             from tenant_store import TenantStore
             tenant = TenantStore(self.store).tenant(session["tenant_id"]) or {}
             cfg = self.tenant_session_config(tenant)
-            if not cfg["session_enabled"]:
+            if not cfg["session_enabled"] or tenant.get("status", "active") != "active":
                 c.execute("UPDATE auth_sessions SET revoked_at=? WHERE id=?", (iso(stamp), session["id"]))
                 return None
             if meaningful_activity:

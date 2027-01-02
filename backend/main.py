@@ -447,6 +447,8 @@ def save_connection(name:str,req:ConnectionConfig):
 app.include_router(make_router(lambda:store,connection_url))
 app.include_router(guard.make_admin_router(lambda:store))
 app.include_router(access_domains.make_router(lambda:store))
+from access import my_access
+app.include_router(my_access.make_router(lambda:store))
 from access import table_notes
 app.include_router(table_notes.make_router(lambda:store))
 from access import orchestrate

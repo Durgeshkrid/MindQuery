@@ -1,5 +1,7 @@
 """Existing tests act as the platform administrator."""
 import os
+from cryptography.fernet import Fernet
+os.environ["QUERYMIND_SECRET_KEY"] = Fernet.generate_key().decode()
 from fastapi.testclient import TestClient
 
 KEY = "test-only-platform-key-" + "x" * 32

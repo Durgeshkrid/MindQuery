@@ -1,6 +1,7 @@
 """Local application metadata and query history."""
 import json
 import sqlite3
+from access import vault
 from pathlib import Path
 from contextlib import contextmanager
 
@@ -23,17 +24,17 @@ class Store:
     def get(self, kind, key):
         with self.connect() as c:
             row=c.execute("select data from entries where kind=? and id=?",(kind,key)).fetchone()
-        return json.loads(row[0]) if row else None
+        return vault.open_record(kind,json.loads(row[0])) if row else None
 
     def put(self, kind, key, data):
         with self.connect() as c:
-            c.execute("insert or replace into entries values (?,?,?)",(kind,key,json.dumps(data,default=str)))
+            c.execute("insert or replace into entries values (?,?,?)",(kind,key,json.dumps(vault.seal(kind,data),default=str)))
         return data
 
     def all(self, kind):
         with self.connect() as c:
             rows=c.execute("select id,data from entries where kind=? order by id",(kind,)).fetchall()
-        return [{"id":k,**json.loads(v)} for k,v in rows]
+        return [{"id":k,**vault.open_record(kind,json.loads(v))} for k,v in rows]
 
     def delete(self, kind, key):
         with self.connect() as c:

@@ -9,3 +9,5 @@ frontend/.next/
 .env
 .env.*
 !.env.example
+
+*.bak
